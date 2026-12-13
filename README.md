@@ -15,7 +15,7 @@ The plugin has two parts that ship together:
   id for the tier's real model at resolution time (one request only; the session stays on
   `auto`). If a destination model is unavailable on your plan, it falls back down the tier
   chain and finally to the base model.
-- **TUI part** — appends a footer line like `Jev-1.14 (72%) → glm-5.3`.
+- **TUI part** — appends a footer line like `Jev-1.14 (fast 72%) → glm-5.3`.
 
 Selecting any other model in `/models` bypasses routing entirely.
 

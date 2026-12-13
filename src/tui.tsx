@@ -61,10 +61,10 @@ export default Plugin.define({
 
         const model = status.to?.split("/").pop() ?? "auto"
         const vote = status.vote
-        const percent = vote ? ` (${Math.round(vote.confidence * 100)}%)` : ""
+        const detail = vote ? ` (${vote.choice} ${Math.round(vote.confidence * 100)}%)` : ""
         const version = status.classifier?.replace(/^jev-/i, "")
         const classifier = version ? `Jev-${version}` : "Jev"
-        return <text fg={ctx.theme.text.base}>{`${classifier}${percent} → ${model}`}</text>
+        return <text fg={ctx.theme.text.base}>{`${classifier}${detail} → ${model}`}</text>
       },
     })
 
