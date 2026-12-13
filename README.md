@@ -1,5 +1,7 @@
 # opencode2-jev-router
 
+[![CI](https://github.com/vkkotha/opencode2-jev-router/actions/workflows/ci.yml/badge.svg)](https://github.com/vkkotha/opencode2-jev-router/actions/workflows/ci.yml)
+
 An [OpenCode 2](https://opencode.ai) plugin that contributes a virtual `auto` model and
 routes every `auto` prompt to the cheapest model tier that can handle it, classified by a
 `jev-*` decision model. An optional TUI footer shows what was routed.
@@ -196,6 +198,44 @@ keep only one copy loaded — the local checkout or the installed package, not b
 under watched config directories reload automatically; run `/reload` or
 `opencode service restart` if a local dependency change is not picked up.
 
-Publish from the package root after `npm install` and a clean `npm run typecheck`, then
-`npm login` (once) and `npm publish`.
+## CI/CD and releases
+
+- **CI** (`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests, and manual
+  dispatch: `npm ci`, typecheck, and a packaging dry run.
+- **Publish** (`.github/workflows/publish.yml`) runs on `v*` tags. It verifies the tag matches
+  `package.json`, typechecks, then publishes with npm trusted publishing (OIDC) — no
+  long-lived npm token. Provenance is generated automatically for public packages.
+
+### First release (one-time setup)
+
+The npm package must exist before a trusted publisher can be registered, so bootstrap it
+manually:
+
+```sh
+npm login
+npm publish          # publishes 1.0.0 from package.json
+```
+
+Then, on npmjs.com → **opencode2-jev-router** → **Settings** → **Trusted publishing**, add a
+GitHub Actions publisher:
+
+- Organization or user: `vkkotha`
+- Repository: `opencode2-jev-router`
+- Workflow filename: `publish.yml`
+- Environment: leave blank
+- Allowed actions: enable direct `npm publish`
+
+npm requires a successful publish within **2 days** of creating the configuration, otherwise
+it expires. Bump the version (e.g. to `1.0.1`), then tag and push to validate the workflow:
+
+```sh
+git tag v1.0.1        # must equal the version in package.json
+git push --tags
+```
+
+After that, every release is just: bump `version` in `package.json`, commit, and push a
+matching `vX.Y.Z` tag. If you prefer to skip the immediate patch release, wait to register
+the trusted publisher until you actually have a next version to publish.
+
+To publish manually instead at any time, run `npm login && npm publish` from the package root.
 
