@@ -405,9 +405,21 @@ export default Plugin.define({
     function writeStatus(sessionID: string, fields: Omit<RoutingStatus, "sessionID">): void {
       if (!config.showStatus) return
       fs.mkdirSync(path.dirname(config.statusFile), { recursive: true })
+      const payload = JSON.stringify({ sessionID, ...fields })
       const temp = `${config.statusFile}.tmp`
-      fs.writeFileSync(temp, JSON.stringify({ sessionID, ...fields }), "utf8")
-      fs.renameSync(temp, config.statusFile)
+      fs.writeFileSync(temp, payload, "utf8")
+      try {
+        fs.renameSync(temp, config.statusFile)
+      } catch {
+        // Windows can transiently lock the status file (antivirus, indexer).
+        // Fall back to a direct write so the footer still updates.
+        fs.writeFileSync(config.statusFile, payload, "utf8")
+        try {
+          fs.rmSync(temp, { force: true })
+        } catch {
+          // A leftover temp file is harmless and overwritten next time.
+        }
+      }
     }
 
     const decisions = new Map<string, SessionDecision>()

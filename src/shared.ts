@@ -16,9 +16,18 @@ export const DEFAULT_LOG_FILE = path.join(opencodeDataDir(), "log", `${PLUGIN_NA
 /** Routing status shared between the server part and the TUI footer. */
 export const DEFAULT_STATUS_FILE = path.join(opencodeDataDir(), `${PLUGIN_NAME}-status.json`)
 
-/** Relative paths resolve against the home directory; absolute paths are used as-is. */
+/**
+ * Relative paths resolve against the home directory; absolute paths are used
+ * as-is. A leading `~` is expanded here because `path.resolve` treats it as a
+ * literal directory name (which would create `~/...` inside the home path).
+ */
 export function resolveUserPath(value: string): string {
-  return path.resolve(os.homedir(), value)
+  const home = os.homedir()
+  if (value === "~" || value === "~/" || value === "~\\") return home
+  if (value.startsWith("~/") || value.startsWith("~\\")) {
+    return path.resolve(home, value.slice(2))
+  }
+  return path.resolve(home, value)
 }
 
 /**
