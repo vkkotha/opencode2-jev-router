@@ -1,4 +1,4 @@
-# jev-router-opencode
+# @vkkotha/jev-router-opencode
 
 An [OpenCode](https://opencode.ai) plugin that contributes a virtual `auto` model and routes
 every `auto` prompt to the cheapest model tier that can handle it, classified by a `jev-*`
@@ -22,13 +22,13 @@ Selecting any other model in `/models` bypasses routing entirely.
 Global install (recommended):
 
 ```sh
-opencode plugin add jev-router-opencode
+opencode plugin add @vkkotha/jev-router-opencode
 ```
 
 From GitHub:
 
 ```sh
-opencode plugin add github:<user>/jev-router-opencode
+opencode plugin add github:vkkotha/jev-router-opencode
 ```
 
 Or add it to any `opencode.json(c)`:
@@ -36,7 +36,16 @@ Or add it to any `opencode.json(c)`:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["jev-router-opencode"]
+  "plugins": ["@vkkotha/jev-router-opencode"]
+}
+```
+
+Or load a local checkout by path:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [{ "package": "/Users/you/projects/myprojects/opencode-jev-router" }]
 }
 ```
 
@@ -62,7 +71,7 @@ plugin; they merge over the built-in defaults in their own `opencode.json(c)`:
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "jev-router-opencode",
+      "package": "@vkkotha/jev-router-opencode",
       "options": {
         "routes": {
           "opencode-go": {
@@ -119,14 +128,14 @@ Tier fallback order: `frontier` → `deep` → `balanced` → `fast`, then the b
 
 ```sh
 opencode plugin list
-opencode plugin update jev-router-opencode
-opencode plugin remove jev-router-opencode
+opencode plugin update @vkkotha/jev-router-opencode
+opencode plugin remove @vkkotha/jev-router-opencode
 ```
 
 Disable without uninstalling by prefixing the plugin id with `-` in `plugins`:
 
 ```jsonc
-{ "plugins": ["-jev-router"] }
+{ "plugins": ["-vkkotha.jev-router"] }
 ```
 
 ## Development
@@ -135,15 +144,16 @@ The server part (`src/index.ts`) runs in the OpenCode server; the TUI part (`src
 runs in the terminal UI. They communicate through the `statusFile` on disk because they are
 separate processes.
 
-To develop locally, point `plugins` at the directory:
+To develop locally, point `plugins` at the checkout directory:
 
 ```jsonc
-{ "plugins": [{ "package": "./path/to/jev-router" }] }
+{ "plugins": [{ "package": "./path/to/opencode-jev-router" }] }
 ```
 
-Note that a directory under `~/.config/opencode/plugins/` (or `.opencode/plugins/`) is
-auto-discovered; keep only one copy loaded — the local directory or the installed package,
-not both. Changes under watched config directories reload automatically; run `/reload` or
+A directory under `~/.config/opencode/plugins/` (or `.opencode/plugins/`) is auto-discovered;
+keep only one copy loaded — the local checkout or the installed package, not both. Changes
+under watched config directories reload automatically; run `/reload` or
 `opencode service restart` if a local dependency change is not picked up.
 
-Publish with `npm publish` from the package root.
+Publish from the package root with `npm login` (once) then `npm publish --access public` for
+the scoped package.

@@ -31,7 +31,7 @@ function readStatus(file: string): RoutingStatus | undefined {
 }
 
 export default Plugin.define({
-  id: "jev-router-status",
+  id: "vkkotha.jev-router-status",
   setup(ctx) {
     // The server plugin writes the decision to disk; poll it because TUI and server are separate processes.
     const file = statusFile(ctx.options)

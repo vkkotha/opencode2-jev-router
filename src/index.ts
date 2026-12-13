@@ -313,7 +313,7 @@ function describeAnswer(answer: DecisionAnswer): LogFields {
 }
 
 export default Plugin.define({
-  id: "jev-router",
+  id: "vkkotha.jev-router",
   async setup(ctx) {
     const { config, warnings } = parseConfig(ctx.options)
 
