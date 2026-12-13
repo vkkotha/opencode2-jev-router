@@ -2,7 +2,7 @@
 
 An [OpenCode 2](https://opencode.ai) plugin that contributes a virtual `auto` model and
 routes every `auto` prompt to the cheapest model tier that can handle it, classified by a
-`jev-*` decision model. A TUI footer shows what was routed.
+`jev-*` decision model. An optional TUI footer shows what was routed.
 
 > Requires OpenCode 2 (`@opencode/plugin` V2 API). It does not target OpenCode V1.
 
@@ -15,7 +15,8 @@ The plugin has two parts that ship together:
   id for the tier's real model at resolution time (one request only; the session stays on
   `auto`). If a destination model is unavailable on your plan, it falls back down the tier
   chain and finally to the base model.
-- **TUI part** — appends a footer line like `Jev-1.14 (fast 72%) → glm-5.3`.
+- **TUI part** — appends a footer line like `Jev-1.14 (fast 72%) → glm-5.3`. Disable it with
+  `"showStatus": false`.
 
 Selecting any other model in `/models` bypasses routing entirely.
 
@@ -110,9 +111,19 @@ Only specify what you want to change — everything else keeps the built-in defa
 | `classifier`       | auto-detect `jev-*`                              | Pin the decision model, e.g. `"jev-1.14"` or `"opencode/jev-1.14"`. Without it, the plugin picks the newest available `jev-*` model, preferring `jev-1.14`. |
 | `minPromptLength`  | `30`                                             | Prompts shorter than this skip classification and use the base model.                                                               |
 | `minConfidence`    | `0.55`                                           | Classification votes below this confidence keep the base model.                                                                     |
+| `showStatus`       | `true`                                           | Set `false` to hide the TUI footer. The router still works; the status file is no longer written.                                   |
 | `logging`          | `true`                                           | Master switch. `false` disables both console and file logging.                                                                      |
 | `logFile`          | `~/.local/share/opencode/log/opencode2-jev-router.log` | Plugin log file. `false` keeps console logging but disables the file. Relative paths resolve against your home directory.    |
 | `statusFile`       | `~/.local/share/opencode/opencode2-jev-router-status.json` | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                    |
+
+### Hiding the footer
+
+```jsonc
+{ "options": { "showStatus": false } }
+```
+
+The footer and its status file are disabled; routing, classification, and logging are
+unaffected.
 
 ### Logging
 

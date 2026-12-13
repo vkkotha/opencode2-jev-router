@@ -6,6 +6,7 @@ import {
   DEFAULT_STATUS_FILE,
   PLUGIN_NAME,
   resolveUserPath,
+  statusEnabled,
   type RoutingStatus,
 } from "./shared"
 
@@ -98,6 +99,8 @@ type PluginOptions = {
   minPromptLength?: number
   /** Classification votes below this confidence keep the base model. */
   minConfidence?: number
+  /** Set `false` to hide the TUI footer and stop publishing the status file. Defaults to `true`. */
+  showStatus?: boolean
   /** Master logging switch. `false` disables both console and file output. Defaults to `true`. */
   logging?: boolean
   /** Log file path, or `false` to keep console logging but disable the file. */
@@ -113,6 +116,7 @@ type Config = {
   classifier: { providerID?: string; id: string } | undefined
   minPromptLength: number
   minConfidence: number
+  showStatus: boolean
   logging: boolean
   /** `undefined` means file logging is disabled. */
   logFile: string | undefined
@@ -298,6 +302,7 @@ function parseConfig(raw: unknown): { config: Config; warnings: string[] } {
         0,
         1,
       ),
+      showStatus: statusEnabled(options, warnings),
       logging,
       logFile: optionalFileOption(options.logFile, DEFAULT_LOG_FILE, "logFile", warnings),
       statusFile: pathOption(options.statusFile, DEFAULT_STATUS_FILE, "statusFile", warnings),
@@ -395,6 +400,7 @@ export default Plugin.define({
 
     /** Published for the TUI footer; write atomically so the reader never sees a partial file. */
     function writeStatus(sessionID: string, fields: Omit<RoutingStatus, "sessionID">): void {
+      if (!config.showStatus) return
       fs.mkdirSync(path.dirname(config.statusFile), { recursive: true })
       const temp = `${config.statusFile}.tmp`
       fs.writeFileSync(temp, JSON.stringify({ sessionID, ...fields }), "utf8")
@@ -418,6 +424,7 @@ export default Plugin.define({
       directory: ctx.location.directory,
       logging: config.logging,
       logFile: config.logFile ?? false,
+      showStatus: config.showStatus,
       routes: config.routes,
       base: config.base,
       classifier: config.classifier

@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
 import fs from "node:fs"
-import { DEFAULT_STATUS_FILE, resolveUserPath, type RoutingStatus } from "./shared"
+import { DEFAULT_STATUS_FILE, resolveUserPath, statusEnabled, type RoutingStatus } from "./shared"
 
 /** Mirrors the server part's `statusFile` option; both parts receive the same `options`. */
 function statusFile(options: unknown): string {
@@ -22,6 +22,9 @@ function readStatus(file: string): RoutingStatus | undefined {
 export default Plugin.define({
   id: "vkkotha.opencode2-jev-router-status",
   setup(ctx) {
+    // Nothing to poll or render when the footer is disabled; leave the UI untouched.
+    if (!statusEnabled(ctx.options)) return
+
     // The server plugin writes the decision to disk; poll it because TUI and server are separate processes.
     const file = statusFile(ctx.options)
     const [tick, setTick] = createSignal(0)

@@ -21,6 +21,20 @@ export function resolveUserPath(value: string): string {
   return path.resolve(os.homedir(), value)
 }
 
+/**
+ * Whether the TUI footer and its status-file updates are enabled. Both parts
+ * receive the same `options`; `showStatus` defaults to `true`.
+ */
+export function statusEnabled(options: unknown, warnings?: string[]): boolean {
+  const value = ((options ?? {}) as { showStatus?: unknown }).showStatus
+  if (value === undefined || value === null) return true
+  if (typeof value !== "boolean") {
+    warnings?.push("showStatus must be a boolean; using true")
+    return true
+  }
+  return value
+}
+
 /** Status payload published by the server part and rendered by the TUI footer. */
 export type RoutingStatus = {
   sessionID?: string
