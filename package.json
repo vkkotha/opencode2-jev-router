@@ -1,6 +1,6 @@
 {
   "name": "opencode2-jev-router",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "OpenCode 2 plugin: routes the virtual `auto` model to the cheapest capable tier using a jev decision model, with a TUI routing-status footer.",
   "type": "module",
   "exports": {
