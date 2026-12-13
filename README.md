@@ -1,6 +1,8 @@
 # opencode2-jev-router
 
 [![CI](https://github.com/vkkotha/opencode2-jev-router/actions/workflows/ci.yml/badge.svg)](https://github.com/vkkotha/opencode2-jev-router/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/opencode2-jev-router)](https://www.npmjs.com/package/opencode2-jev-router)
+[![license](https://img.shields.io/npm/l/opencode2-jev-router)](https://github.com/vkkotha/opencode2-jev-router/blob/main/LICENSE)
 
 An [OpenCode 2](https://opencode.ai) plugin that contributes a virtual `auto` model and
 routes every `auto` prompt to the cheapest model tier that can handle it, classified by a
@@ -204,7 +206,8 @@ under watched config directories reload automatically; run `/reload` or
   dispatch: `npm ci`, typecheck, and a packaging dry run.
 - **Publish** (`.github/workflows/publish.yml`) runs on `v*` tags. It verifies the tag matches
   `package.json`, typechecks, then publishes with npm trusted publishing (OIDC) — no
-  long-lived npm token. Provenance is generated automatically for public packages.
+  long-lived npm token. Provenance is generated automatically for public packages. A
+  GitHub Release with generated notes is then created for the tag.
 
 ### First release (one-time setup)
 
