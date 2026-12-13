@@ -108,8 +108,36 @@ Only specify what you want to change — everything else keeps the built-in defa
 | `classifier`       | auto-detect `jev-*`                              | Pin the decision model, e.g. `"jev-1.14"` or `"opencode/jev-1.14"`. Without it, the plugin picks the newest available `jev-*` model, preferring `jev-1.14`. |
 | `minPromptLength`  | `30`                                             | Prompts shorter than this skip classification and use the base model.                                                               |
 | `minConfidence`    | `0.55`                                           | Classification votes below this confidence keep the base model.                                                                     |
-| `logFile`          | `~/.local/share/opencode/jev-router.log`         | Plugin log path. Relative paths resolve against your home directory.                                                                |
-| `statusFile`       | `~/.local/share/opencode/jev-router-status.json`  | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                              |
+| `logging`          | `true`                                           | Master switch. `false` disables both console and file logging.                                                                      |
+| `logFile`          | `~/.local/share/opencode/log/jev-router-opencode.log` | Plugin log file. `false` keeps console logging but disables the file. Relative paths resolve against your home directory.      |
+| `statusFile`       | `~/.local/share/opencode/jev-router-opencode-status.json` | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                        |
+
+### Logging
+
+Logging follows OpenCode's own conventions:
+
+- **Console** — lines are prefixed `[jev-router-opencode]` and captured by OpenCode in
+  `~/.local/share/opencode/log/opencode.log`.
+- **File** — written next to OpenCode's log as `~/.local/share/opencode/log/jev-router-opencode.log`
+  (the data directory honors `XDG_DATA_HOME`).
+
+Turn everything off:
+
+```jsonc
+{ "options": { "logging": false } }
+```
+
+Keep console output but skip the file:
+
+```jsonc
+{ "options": { "logFile": false } }
+```
+
+Use a custom location (relative paths resolve against your home directory):
+
+```jsonc
+{ "options": { "logFile": "~/logs/jev-router.log" } }
+```
 
 ### Built-in defaults
 

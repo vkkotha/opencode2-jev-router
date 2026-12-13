@@ -45,8 +45,19 @@ const DEFAULT_BASE: Record<string, string> = {
 const DEFAULT_MIN_PROMPT_LENGTH = 30
 const DEFAULT_MIN_CONFIDENCE = 0.55
 const MAX_TRACKED_SESSIONS = 500
-const DEFAULT_LOG_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router.log")
-const DEFAULT_STATUS_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router-status.json")
+
+/** Package name without the npm scope; used for console labels and default file names. */
+const PLUGIN_NAME = "jev-router-opencode"
+
+/** OpenCode data directory, honoring `XDG_DATA_HOME` like OpenCode itself. */
+function opencodeDataDir(): string {
+  const base = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share")
+  return path.join(base, "opencode")
+}
+
+/** Plugin log beside OpenCode's own `opencode.log`, named after the plugin. */
+const DEFAULT_LOG_FILE = path.join(opencodeDataDir(), "log", `${PLUGIN_NAME}.log`)
+const DEFAULT_STATUS_FILE = path.join(opencodeDataDir(), `${PLUGIN_NAME}-status.json`)
 
 /**
  * Fallback chain if a configured destination ID is unavailable in `opencode models`.
@@ -89,8 +100,10 @@ type PluginOptions = {
   minPromptLength?: number
   /** Classification votes below this confidence keep the base model. */
   minConfidence?: number
-  /** Override the plugin log path. */
-  logFile?: string
+  /** Master logging switch. `false` disables both console and file output. Defaults to `true`. */
+  logging?: boolean
+  /** Log file path, or `false` to keep console logging but disable the file. */
+  logFile?: string | false
   /** Override the status file shared with the TUI footer. */
   statusFile?: string
 }
@@ -102,7 +115,9 @@ type Config = {
   classifier: { providerID?: string; id: string } | undefined
   minPromptLength: number
   minConfidence: number
-  logFile: string
+  logging: boolean
+  /** `undefined` means file logging is disabled. */
+  logFile: string | undefined
   statusFile: string
 }
 
@@ -152,6 +167,22 @@ function pathOption(value: unknown, fallback: string, name: string, warnings: st
   if (value === undefined || value === null) return fallback
   if (typeof value !== "string" || value.trim() === "") {
     warnings.push(`${name} must be a non-empty file path; using default`)
+    return fallback
+  }
+  return path.resolve(os.homedir(), value.trim())
+}
+
+/** Like `pathOption`, but `false` disables the file while keeping other output. */
+function optionalFileOption(
+  value: unknown,
+  fallback: string,
+  name: string,
+  warnings: string[],
+): string | undefined {
+  if (value === false) return undefined
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== "string" || value.trim() === "") {
+    warnings.push(`${name} must be a file path or false; using default`)
     return fallback
   }
   return path.resolve(os.homedir(), value.trim())
@@ -234,6 +265,15 @@ function parseConfig(raw: unknown): { config: Config; warnings: string[] } {
     }
   }
 
+  let logging = true
+  if (options.logging !== undefined && options.logging !== null) {
+    if (typeof options.logging !== "boolean") {
+      warnings.push("logging must be a boolean; using true")
+    } else {
+      logging = options.logging
+    }
+  }
+
   return {
     config: {
       routes,
@@ -254,7 +294,8 @@ function parseConfig(raw: unknown): { config: Config; warnings: string[] } {
         0,
         1,
       ),
-      logFile: pathOption(options.logFile, DEFAULT_LOG_FILE, "logFile", warnings),
+      logging,
+      logFile: optionalFileOption(options.logFile, DEFAULT_LOG_FILE, "logFile", warnings),
       statusFile: pathOption(options.statusFile, DEFAULT_STATUS_FILE, "statusFile", warnings),
     },
     warnings,
@@ -317,19 +358,23 @@ export default Plugin.define({
   async setup(ctx) {
     const { config, warnings } = parseConfig(ctx.options)
 
-    function log(message: string, fields?: LogFields): void {
-      const line = `${new Date().toISOString()} INFO ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}\n`
+    function append(line: string): void {
+      if (!config.logFile) return
       fs.mkdirSync(path.dirname(config.logFile), { recursive: true })
       fs.appendFile(config.logFile, line, () => { })
-      console.log(`[jev-router] ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}`)
+    }
+
+    function log(message: string, fields?: LogFields): void {
+      if (!config.logging) return
+      append(`${new Date().toISOString()} INFO ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}\n`)
+      console.log(`[${PLUGIN_NAME}] ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}`)
     }
 
     function logError(message: string, error: unknown): void {
+      if (!config.logging) return
       const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-      const line = `${new Date().toISOString()} ERROR ${message} ${JSON.stringify({ error: detail })}\n`
-      fs.mkdirSync(path.dirname(config.logFile), { recursive: true })
-      fs.appendFile(config.logFile, line, () => { })
-      console.error(`[jev-router] ${message}`, error)
+      append(`${new Date().toISOString()} ERROR ${message} ${JSON.stringify({ error: detail })}\n`)
+      console.error(`[${PLUGIN_NAME}] ${message}`, error)
     }
 
     /** Published for the TUI footer; never affects routing if it fails. */
@@ -351,7 +396,8 @@ export default Plugin.define({
     log("plugin loaded", {
       opencode: ctx.app.version,
       directory: ctx.location.directory,
-      logFile: config.logFile,
+      logging: config.logging,
+      logFile: config.logFile ?? false,
       routes: config.routes,
       base: config.base,
       classifier: config.classifier

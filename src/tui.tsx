@@ -4,7 +4,15 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-const DEFAULT_STATUS_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router-status.json")
+const PLUGIN_NAME = "jev-router-opencode"
+
+/** OpenCode data directory, honoring `XDG_DATA_HOME` like OpenCode itself. */
+function opencodeDataDir(): string {
+  const base = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share")
+  return path.join(base, "opencode")
+}
+
+const DEFAULT_STATUS_FILE = path.join(opencodeDataDir(), `${PLUGIN_NAME}-status.json`)
 
 type RoutingStatus = {
   sessionID?: string
