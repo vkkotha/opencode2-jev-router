@@ -8,6 +8,9 @@
     "./tui": "./src/tui.tsx"
   },
   "files": ["src"],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "keywords": ["opencode", "opencode-plugin", "model-router", "jev"],
   "license": "MIT",
   "repository": {
@@ -22,5 +25,12 @@
     "@opentui/core": ">=0.8.0",
     "@opentui/solid": ">=0.8.0",
     "solid-js": ">=1.9.0"
+  },
+  "devDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "@types/node": "^22.10.0",
+    "solid-js": "^1.9.0",
+    "typescript": "^7.0.0"
   }
 }

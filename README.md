@@ -171,8 +171,8 @@ Disable without uninstalling by prefixing the plugin id with `-` in `plugins`:
 ## Development
 
 The server part (`src/index.ts`) runs in the OpenCode server; the TUI part (`src/tui.tsx`)
-runs in the terminal UI. They communicate through the `statusFile` on disk because they are
-separate processes.
+runs in the terminal UI. Shared constants and the status schema live in `src/shared.ts`. The
+parts communicate through the `statusFile` on disk because they are separate processes.
 
 To develop locally, point `plugins` at the checkout directory:
 
@@ -185,5 +185,6 @@ keep only one copy loaded — the local checkout or the installed package, not b
 under watched config directories reload automatically; run `/reload` or
 `opencode service restart` if a local dependency change is not picked up.
 
-Publish from the package root with `npm login` (once) then `npm publish`.
+Publish from the package root after `npm install` and a clean `npm run typecheck`, then
+`npm login` (once) and `npm publish`.
 
