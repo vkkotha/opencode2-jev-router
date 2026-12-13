@@ -21,13 +21,16 @@ const AUTO_MODEL_ID = "auto"
  * Built-in tier destinations per provider. Users merge their own over these
  * with the `routes` option in `opencode.json(c)`.
  * Verify exact IDs on your plan via `opencode models`.
+ *
+ * `opencode` uses stable paid Console IDs so tiers do not expire with a free
+ * promotion. A user without Console credits falls back to the free base model.
  */
 const DEFAULT_ROUTES: Record<string, Record<Tier, string>> = {
   opencode: {
-    fast: "deepseek-v4.1-flash-free",
-    balanced: "mimo-v2.6-flash-free",
-    deep: "big-pickle",
-    frontier: "big-pickle",
+    fast: "deepseek-v4.1-flash",
+    balanced: "glm-5.3-flash",
+    deep: "kimi-k3.1-pro",
+    frontier: "gemini-4-neon",
   },
   "opencode-go": {
     fast: "deepseek-v4.1-flash",

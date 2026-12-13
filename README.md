@@ -160,12 +160,17 @@ Use a custom location (relative paths resolve against your home directory):
 
 Routes (tier destinations per provider):
 
-| Provider      | fast                     | balanced      | deep          | frontier       |
-| ------------- | ------------------------ | ------------- | ------------- | -------------- |
-| `opencode`    | `deepseek-v4.1-flash-free` | `mimo-v2.6-flash-free` | `big-pickle`  | `big-pickle`   |
-| `opencode-go`  | `deepseek-v4.1-flash`      | `glm-5.3`       | `kimi-k3.1-pro` | `gemini-4-neon` |
+| Provider      | fast                     | balanced       | deep            | frontier        |
+| ------------- | ------------------------ | -------------- | --------------- | --------------- |
+| `opencode`    | `deepseek-v4.1-flash`    | `glm-5.3-flash` | `kimi-k3.1-pro` | `gemini-4-neon` |
+| `opencode-go` | `deepseek-v4.1-flash`    | `glm-5.3`      | `kimi-k3.1-pro` | `gemini-4-neon` |
 
 Base models: `opencode` → `hy4-flash-free`, `opencode-go` → `hy4-flash`.
+
+The `opencode` tiers are stable paid Console models, so they don't expire with a free
+promotion. They require Console credits to appear in `opencode models`; without credits,
+every tier falls back to the free base model. Override `routes.opencode` with free model IDs
+if you want tiering without credits.
 
 Tier fallback order: `frontier` → `deep` → `balanced` → `fast`, then the base model.
 
