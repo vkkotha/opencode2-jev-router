@@ -25,7 +25,7 @@ const AUTO_MODEL_ID = "auto"
 const DEFAULT_ROUTES: Record<string, Record<Tier, string>> = {
   opencode: {
     fast: "deepseek-v4.1-flash-free",
-    balanced: "glm-5.3-flash",
+    balanced: "mimo-v2.6-flash-free",
     deep: "big-pickle",
     frontier: "big-pickle",
   },

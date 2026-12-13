@@ -162,7 +162,7 @@ Routes (tier destinations per provider):
 
 | Provider      | fast                     | balanced      | deep          | frontier       |
 | ------------- | ------------------------ | ------------- | ------------- | -------------- |
-| `opencode`    | `deepseek-v4.1-flash-free` | `glm-5.3-flash` | `big-pickle`  | `big-pickle`   |
+| `opencode`    | `deepseek-v4.1-flash-free` | `mimo-v2.6-flash-free` | `big-pickle`  | `big-pickle`   |
 | `opencode-go`  | `deepseek-v4.1-flash`      | `glm-5.3`       | `kimi-k3.1-pro` | `gemini-4-neon` |
 
 Base models: `opencode` → `hy4-flash-free`, `opencode-go` → `hy4-flash`.
