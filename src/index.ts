@@ -700,6 +700,7 @@ export default Plugin.define({
           from,
           to,
           vote: votes.get(event.sessionID),
+          classifier: jev?.id,
         })
       } catch (error) {
         logError("could not publish routing status", error)

@@ -19,8 +19,11 @@ type RoutingStatus = {
   requestedTier?: string
   tier?: string
   effectiveTier?: string
+  from?: string
   to?: string
   vote?: { choice: string; confidence: number }
+  /** Classifier model id, e.g. `jev-1.14`. */
+  classifier?: string
 }
 
 /** Mirrors the server part's `statusFile` option; both parts receive the same `options`. */
@@ -56,11 +59,12 @@ export default Plugin.define({
         if (!status) return null
         if (sessionID && status.sessionID && status.sessionID !== sessionID) return null
 
-        const tier = status.effectiveTier ?? status.tier ?? "base"
         const model = status.to?.split("/").pop() ?? "auto"
         const vote = status.vote
-        const confidence = vote ? ` (${vote.choice} ${Math.round(vote.confidence * 100)}%)` : ""
-        return <text fg={ctx.theme.text.base}>{`jev ${tier}${confidence} → ${model}`}</text>
+        const percent = vote ? ` (${Math.round(vote.confidence * 100)}%)` : ""
+        const version = status.classifier?.replace(/^jev-/i, "")
+        const classifier = version ? `Jev-${version}` : "Jev"
+        return <text fg={ctx.theme.text.base}>{`${classifier}${percent} → ${model}`}</text>
       },
     })
 
