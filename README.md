@@ -1,0 +1,149 @@
+# jev-router-opencode
+
+An [OpenCode](https://opencode.ai) plugin that contributes a virtual `auto` model and routes
+every `auto` prompt to the cheapest model tier that can handle it, classified by a `jev-*`
+decision model. A TUI footer shows what was routed.
+
+## How it works
+
+The plugin has two parts that ship together:
+
+- **Server part** — contributes `Auto (Jev-1.14)` to each routed provider, classifies each
+  prompt into a tier (`fast`, `balanced`, `deep`, `frontier`), and swaps the virtual `auto`
+  id for the tier's real model at resolution time (one request only; the session stays on
+  `auto`). If a destination model is unavailable on your plan, it falls back down the tier
+  chain and finally to the base model.
+- **TUI part** — appends a footer line like `jev balanced (fast 72%) → glm-5.3`.
+
+Selecting any other model in `/models` bypasses routing entirely.
+
+## Install
+
+Global install (recommended):
+
+```sh
+opencode plugin add jev-router-opencode
+```
+
+From GitHub:
+
+```sh
+opencode plugin add github:<user>/jev-router-opencode
+```
+
+Or add it to any `opencode.json(c)`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["jev-router-opencode"]
+}
+```
+
+Then set your default model to a routed provider's `auto`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode-go/auto"
+}
+```
+
+Verify the tier destination IDs exist on your plan with `opencode models`. The plugin skips
+any destination that is not available and falls back down the tier chain.
+
+## Options — override models without touching the source
+
+Everything the router uses is configurable through plugin `options`. Users never edit the
+plugin; they merge over the built-in defaults in their own `opencode.json(c)`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "jev-router-opencode",
+      "options": {
+        "routes": {
+          "opencode-go": {
+            "fast": "deepseek-v4.1-flash",
+            "balanced": "glm-5.3",
+            "deep": "kimi-k3.1-pro",
+            "frontier": "gemini-4-neon"
+          },
+          "anthropic": {
+            "fast": "claude-haiku-4-5",
+            "balanced": "claude-sonnet-4-5",
+            "deep": "claude-opus-4-6",
+            "frontier": "claude-opus-4-6"
+          }
+        },
+        "base": { "opencode-go": "hy4-flash" },
+        "classifier": "jev-1.14",
+        "minPromptLength": 30,
+        "minConfidence": 0.55
+      }
+    }
+  ]
+}
+```
+
+Only specify what you want to change — everything else keeps the built-in defaults.
+
+### Option reference
+
+| Option             | Default                                          | Meaning                                                                                                                             |
+| ------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `routes`           | built-in table below                             | Tier destinations per provider ID. Merged over the built-ins per tier. Set a tier to `""` to remove it. A new provider entry routes that provider (it must be configured in OpenCode). |
+| `base`             | built-in table below                             | Model per provider used when classification is skipped (short prompt, low confidence, classifier unavailable). Defaults to the provider's `fast` tier when unset. |
+| `classifier`       | auto-detect `jev-*`                              | Pin the decision model, e.g. `"jev-1.14"` or `"opencode/jev-1.14"`. Without it, the plugin picks the newest available `jev-*` model, preferring `jev-1.14`. |
+| `minPromptLength`  | `30`                                             | Prompts shorter than this skip classification and use the base model.                                                               |
+| `minConfidence`    | `0.55`                                           | Classification votes below this confidence keep the base model.                                                                     |
+| `logFile`          | `~/.local/share/opencode/jev-router.log`         | Plugin log path. Relative paths resolve against your home directory.                                                                |
+| `statusFile`       | `~/.local/share/opencode/jev-router-status.json`  | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                              |
+
+### Built-in defaults
+
+Routes (tier destinations per provider):
+
+| Provider      | fast                     | balanced      | deep          | frontier       |
+| ------------- | ------------------------ | ------------- | ------------- | -------------- |
+| `opencode`    | `deepseek-v4.1-flash-free` | `glm-5.3-flash` | `big-pickle`  | `big-pickle`   |
+| `opencode-go`  | `deepseek-v4.1-flash`      | `glm-5.3`       | `kimi-k3.1-pro` | `gemini-4-neon` |
+
+Base models: `opencode` → `hy4-flash-free`, `opencode-go` → `hy4-flash`.
+
+Tier fallback order: `frontier` → `deep` → `balanced` → `fast`, then the base model.
+
+## Manage
+
+```sh
+opencode plugin list
+opencode plugin update jev-router-opencode
+opencode plugin remove jev-router-opencode
+```
+
+Disable without uninstalling by prefixing the plugin id with `-` in `plugins`:
+
+```jsonc
+{ "plugins": ["-jev-router"] }
+```
+
+## Development
+
+The server part (`src/index.ts`) runs in the OpenCode server; the TUI part (`src/tui.tsx`)
+runs in the terminal UI. They communicate through the `statusFile` on disk because they are
+separate processes.
+
+To develop locally, point `plugins` at the directory:
+
+```jsonc
+{ "plugins": [{ "package": "./path/to/jev-router" }] }
+```
+
+Note that a directory under `~/.config/opencode/plugins/` (or `.opencode/plugins/`) is
+auto-discovered; keep only one copy loaded — the local directory or the installed package,
+not both. Changes under watched config directories reload automatically; run `/reload` or
+`opencode service restart` if a local dependency change is not picked up.
+
+Publish with `npm publish` from the package root.

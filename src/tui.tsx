@@ -1,0 +1,64 @@
+import { Plugin } from "@opencode/plugin/tui"
+import { createSignal } from "solid-js"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+const DEFAULT_STATUS_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router-status.json")
+
+type RoutingStatus = {
+  sessionID?: string
+  requestedTier?: string
+  tier?: string
+  effectiveTier?: string
+  to?: string
+  vote?: { choice: string; confidence: number }
+}
+
+/** Mirrors the server part's `statusFile` option; both parts receive the same `options`. */
+function statusFile(options: unknown): string {
+  const value = ((options ?? {}) as { statusFile?: unknown }).statusFile
+  if (typeof value !== "string" || value.trim() === "") return DEFAULT_STATUS_FILE
+  return path.resolve(os.homedir(), value.trim())
+}
+
+function readStatus(file: string): RoutingStatus | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as RoutingStatus
+  } catch {
+    return undefined
+  }
+}
+
+export default Plugin.define({
+  id: "jev-router-status",
+  setup(ctx) {
+    // The server plugin writes the decision to disk; poll it because TUI and server are separate processes.
+    const file = statusFile(ctx.options)
+    const [tick, setTick] = createSignal(0)
+    const timer = setInterval(() => setTick((value) => value + 1), 500)
+    if (timer.unref) timer.unref()
+
+    const dispose = ctx.ui.slot({
+      append: "prompt.footer.status",
+      render: (props) => {
+        tick()
+        const sessionID = props?.sessionID as string | undefined
+        const status = readStatus(file)
+        if (!status) return null
+        if (sessionID && status.sessionID && status.sessionID !== sessionID) return null
+
+        const tier = status.effectiveTier ?? status.tier ?? "base"
+        const model = status.to?.split("/").pop() ?? "auto"
+        const vote = status.vote
+        const confidence = vote ? ` (${vote.choice} ${Math.round(vote.confidence * 100)}%)` : ""
+        return <text fg={ctx.theme.text.base}>{`jev ${tier}${confidence} → ${model}`}</text>
+      },
+    })
+
+    return () => {
+      clearInterval(timer)
+      dispose()
+    }
+  },
+})

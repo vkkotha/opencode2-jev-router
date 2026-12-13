@@ -1,0 +1,665 @@
+import { Model, Plugin, Provider } from "@opencode/plugin"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+type ModelRef = { providerID: string; id: string }
+type Tier = "fast" | "balanced" | "deep" | "frontier"
+
+/**
+ * Virtual model IDs that trigger JEV routing. `auto` is never sent to the
+ * provider: the resolve hook always maps it to a real model. When any other
+ * model is selected manually in `/models`, routing is bypassed.
+ */
+const AUTO_MODEL_IDS = new Set(["auto"])
+
+/**
+ * Built-in tier destinations per provider. Users merge their own over these
+ * with the `routes` option in `opencode.json(c)`.
+ * Verify exact IDs on your plan via `opencode models`.
+ */
+const DEFAULT_ROUTES: Record<string, Record<Tier, string>> = {
+  opencode: {
+    fast: "deepseek-v4.1-flash-free",
+    balanced: "glm-5.3-flash",
+    deep: "big-pickle",
+    frontier: "big-pickle",
+  },
+  "opencode-go": {
+    fast: "deepseek-v4.1-flash",
+    balanced: "glm-5.3",
+    deep: "kimi-k3.1-pro",
+    frontier: "gemini-4-neon",
+  },
+}
+
+/**
+ * Built-in base models per provider, used when auto routing is skipped or
+ * unavailable. Users merge their own over these with the `base` option.
+ */
+const DEFAULT_BASE: Record<string, string> = {
+  opencode: "hy4-flash-free",
+  "opencode-go": "hy4-flash",
+}
+
+const DEFAULT_MIN_PROMPT_LENGTH = 30
+const DEFAULT_MIN_CONFIDENCE = 0.55
+const MAX_TRACKED_SESSIONS = 500
+const DEFAULT_LOG_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router.log")
+const DEFAULT_STATUS_FILE = path.join(os.homedir(), ".local", "share", "opencode", "jev-router-status.json")
+
+/**
+ * Fallback chain if a configured destination ID is unavailable in `opencode models`.
+ */
+const TIER_FALLBACK: Record<Tier, readonly Tier[]> = {
+  frontier: ["frontier", "deep", "balanced", "fast"],
+  deep: ["deep", "balanced", "fast"],
+  balanced: ["balanced", "fast"],
+  fast: ["fast"],
+}
+
+type LogFields = Record<string, unknown>
+
+/**
+ * User-provided options from the object form of a `plugins` entry:
+ *
+ * ```jsonc
+ * {
+ *   "plugins": [
+ *     {
+ *       "package": "jev-router-opencode",
+ *       "options": {
+ *         "routes": { "opencode-go": { "balanced": "glm-5.3" } },
+ *         "base": { "opencode-go": "hy4-flash" },
+ *         "classifier": "jev-1.14"
+ *       }
+ *     }
+ *   ]
+ * }
+ * ```
+ */
+type PluginOptions = {
+  /** Tier destinations per provider, merged over `DEFAULT_ROUTES` per tier. `""` removes a tier. */
+  routes?: Record<string, Partial<Record<Tier, string>>>
+  /** Base model per provider used when routing is skipped, merged over `DEFAULT_BASE`. */
+  base?: Record<string, string>
+  /** Classifier model as `"model-id"` or `"provider/model-id"`. Unset auto-detects `jev-*`. */
+  classifier?: string
+  /** Prompts shorter than this skip classification and use the base model. */
+  minPromptLength?: number
+  /** Classification votes below this confidence keep the base model. */
+  minConfidence?: number
+  /** Override the plugin log path. */
+  logFile?: string
+  /** Override the status file shared with the TUI footer. */
+  statusFile?: string
+}
+
+/** Validated configuration after merging user options over the defaults. */
+type Config = {
+  routes: Record<string, Partial<Record<Tier, string>>>
+  base: Record<string, string>
+  classifier: { providerID?: string; id: string } | undefined
+  minPromptLength: number
+  minConfidence: number
+  logFile: string
+  statusFile: string
+}
+
+type DecisionAnswer =
+  | { type: "predicate"; name: string; probability: number }
+
+  | { type: "choice"; name: string; choice: string | boolean; confidence: number }
+  | { type: "score"; name: string; score: number; confidence: number }
+  | { type: "error"; name: string; reason: string }
+
+function isTier(value: unknown): value is Tier {
+  return value === "fast" || value === "balanced" || value === "deep" || value === "frontier"
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function numberOption(
+  value: unknown,
+  fallback: number,
+  name: string,
+  warnings: string[],
+  min?: number,
+  max?: number,
+): number {
+  if (value === undefined || value === null) return fallback
+  const parsed = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(parsed)) {
+    warnings.push(`${name} must be a number; using ${fallback}`)
+    return fallback
+  }
+  let result = parsed
+  if (min !== undefined && result < min) {
+    warnings.push(`${name} must be >= ${min}; using ${min}`)
+    result = min
+  }
+  if (max !== undefined && result > max) {
+    warnings.push(`${name} must be <= ${max}; using ${max}`)
+    result = max
+  }
+  return result
+}
+
+/** Relative paths resolve against the home directory; absolute paths are used as-is. */
+function pathOption(value: unknown, fallback: string, name: string, warnings: string[]): string {
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== "string" || value.trim() === "") {
+    warnings.push(`${name} must be a non-empty file path; using default`)
+    return fallback
+  }
+  return path.resolve(os.homedir(), value.trim())
+}
+
+function parseConfig(raw: unknown): { config: Config; warnings: string[] } {
+  const warnings: string[] = []
+  const options: Partial<PluginOptions> = isRecord(raw) ? (raw as Partial<PluginOptions>) : {}
+  if (!isRecord(raw) && raw !== undefined && raw !== null) {
+    warnings.push("plugin options must be an object; using defaults")
+  }
+
+  const routes: Record<string, Partial<Record<Tier, string>>> = {}
+  for (const [providerID, tiers] of Object.entries(DEFAULT_ROUTES)) {
+    routes[providerID] = { ...tiers }
+  }
+  if (options.routes !== undefined && options.routes !== null) {
+    if (!isRecord(options.routes)) {
+      warnings.push("routes must be an object keyed by provider ID; ignored")
+    } else {
+      for (const [providerID, tiers] of Object.entries(options.routes)) {
+        if (!isRecord(tiers)) {
+          warnings.push(`routes.${providerID} must be an object of tier to model ID; ignored`)
+          continue
+        }
+        const merged: Partial<Record<Tier, string>> = { ...routes[providerID] }
+        for (const [tier, id] of Object.entries(tiers)) {
+          if (!isTier(tier)) {
+            warnings.push(`routes.${providerID}.${tier} is not one of fast|balanced|deep|frontier; ignored`)
+            continue
+          }
+          if (typeof id !== "string") {
+            warnings.push(`routes.${providerID}.${tier} must be a model ID string; ignored`)
+            continue
+          }
+          if (id.trim() === "") {
+            // An empty string removes that tier's destination, falling through the tier chain instead.
+            delete merged[tier]
+            continue
+          }
+          merged[tier] = id.trim()
+        }
+        routes[providerID] = merged
+      }
+    }
+  }
+  for (const providerID of Object.keys(routes)) {
+    if (Object.values(routes[providerID] ?? {}).length === 0) {
+      delete routes[providerID]
+      warnings.push(`routes.${providerID} has no destinations left; provider no longer routed`)
+    }
+  }
+
+  const base: Record<string, string> = { ...DEFAULT_BASE }
+  if (options.base !== undefined && options.base !== null) {
+    if (!isRecord(options.base)) {
+      warnings.push("base must be an object keyed by provider ID; ignored")
+    } else {
+      for (const [providerID, id] of Object.entries(options.base)) {
+        if (typeof id !== "string" || id.trim() === "") {
+          warnings.push(`base.${providerID} must be a model ID string; ignored`)
+          continue
+        }
+        base[providerID] = id.trim()
+      }
+    }
+  }
+
+  let classifier: Config["classifier"]
+  if (options.classifier !== undefined && options.classifier !== null) {
+    if (typeof options.classifier === "string" && options.classifier.trim() !== "") {
+      const value = options.classifier.trim()
+      const separator = value.lastIndexOf("/")
+      classifier =
+        separator === -1
+          ? { id: value }
+          : { providerID: value.slice(0, separator), id: value.slice(separator + 1) }
+    } else {
+      warnings.push('classifier must be "model-id" or "provider/model-id"; ignored')
+    }
+  }
+
+  return {
+    config: {
+      routes,
+      base,
+      classifier,
+      minPromptLength: numberOption(
+        options.minPromptLength,
+        DEFAULT_MIN_PROMPT_LENGTH,
+        "minPromptLength",
+        warnings,
+        0,
+      ),
+      minConfidence: numberOption(
+        options.minConfidence,
+        DEFAULT_MIN_CONFIDENCE,
+        "minConfidence",
+        warnings,
+        0,
+        1,
+      ),
+      logFile: pathOption(options.logFile, DEFAULT_LOG_FILE, "logFile", warnings),
+      statusFile: pathOption(options.statusFile, DEFAULT_STATUS_FILE, "statusFile", warnings),
+    },
+    warnings,
+  }
+}
+
+function isAutoMode(
+  model: { providerID?: string; id?: string } | undefined,
+  routes: Config["routes"],
+): boolean {
+  if (!model?.providerID || !model?.id) return false
+  return Boolean(routes[model.providerID]) && AUTO_MODEL_IDS.has(model.id)
+}
+
+/** Model backing the virtual `auto` id; the provider's `fast` tier when no explicit base is set. */
+function baseModel(config: Config, providerID: string): string | undefined {
+  return config.base[providerID] ?? config.routes[providerID]?.fast
+}
+
+function resolveDestination(
+  providerID: string,
+  requestedTier: Tier,
+  available: ReadonlySet<string>,
+  routes: Config["routes"],
+): { tier: Tier; id: string } | undefined {
+  const routesForProvider = routes[providerID]
+  if (!routesForProvider) return undefined
+
+  for (const candidateTier of TIER_FALLBACK[requestedTier]) {
+    const id = routesForProvider[candidateTier]
+    if (id && available.has(`${providerID}/${id}`)) {
+      return { tier: candidateTier, id }
+    }
+  }
+  return undefined
+}
+
+function chosenTier(answers: readonly DecisionAnswer[], minConfidence: number): Tier | undefined {
+  const answer = answers.find((a) => a.type === "choice" && a.name === "route")
+  if (answer?.type !== "choice") return undefined
+  if (answer.confidence < minConfidence) return undefined
+  return isTier(answer.choice) ? answer.choice : undefined
+}
+
+function describeAnswer(answer: DecisionAnswer): LogFields {
+  if (answer.type === "choice") {
+    return { name: answer.name, type: answer.type, choice: answer.choice, confidence: answer.confidence }
+  }
+  if (answer.type === "predicate") {
+    return { name: answer.name, type: answer.type, probability: answer.probability }
+  }
+  if (answer.type === "score") {
+    return { name: answer.name, type: answer.type, score: answer.score, confidence: answer.confidence }
+  }
+  return { name: answer.name, type: answer.type, reason: answer.reason }
+}
+
+export default Plugin.define({
+  id: "jev-router",
+  async setup(ctx) {
+    const { config, warnings } = parseConfig(ctx.options)
+
+    function log(message: string, fields?: LogFields): void {
+      const line = `${new Date().toISOString()} INFO ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}\n`
+      fs.mkdirSync(path.dirname(config.logFile), { recursive: true })
+      fs.appendFile(config.logFile, line, () => { })
+      console.log(`[jev-router] ${message}${fields ? ` ${JSON.stringify(fields)}` : ""}`)
+    }
+
+    function logError(message: string, error: unknown): void {
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+      const line = `${new Date().toISOString()} ERROR ${message} ${JSON.stringify({ error: detail })}\n`
+      fs.mkdirSync(path.dirname(config.logFile), { recursive: true })
+      fs.appendFile(config.logFile, line, () => { })
+      console.error(`[jev-router] ${message}`, error)
+    }
+
+    /** Published for the TUI footer; never affects routing if it fails. */
+    function writeStatus(sessionID: string, fields: LogFields): void {
+      fs.mkdirSync(path.dirname(config.statusFile), { recursive: true })
+      fs.writeFileSync(config.statusFile, JSON.stringify({ sessionID, ...fields }), "utf8")
+    }
+
+    const decisions = new Map<string, Tier>()
+    const votes = new Map<string, { choice: Tier; confidence: number }>()
+    // Catalog display names (`opencode-go/gemini-4-argon` → `Gemini 4 Argon`),
+    // so the selector label reads the same name the model picker shows.
+    const modelNames = new Map<string, string>()
+    // Last effective model per provider, published through the `auto` model name.
+    const routedNames = new Map<string, string>()
+    let jev: ModelRef | undefined
+    let available: Set<string> | undefined
+
+    log("plugin loaded", {
+      opencode: ctx.app.version,
+      directory: ctx.location.directory,
+      logFile: config.logFile,
+      routes: config.routes,
+      base: config.base,
+      classifier: config.classifier
+        ? `${config.classifier.providerID ?? "*"}/${config.classifier.id}`
+        : "auto-detect",
+      minPromptLength: config.minPromptLength,
+      minConfidence: config.minConfidence,
+    })
+    for (const warning of warnings) log("config warning", { warning })
+
+    async function loadModels(): Promise<void> {
+      if (available) return
+      const { data: models } = await ctx.model.list({ types: ["chat", "decision"] })
+      available = new Set(models.map((model) => `${model.providerID}/${model.id}`))
+      for (const model of models) {
+        modelNames.set(`${model.providerID}/${model.id}`, model.name)
+      }
+
+      let found: (typeof models)[number] | undefined
+      if (config.classifier) {
+        const pinned = config.classifier
+        found = models.find(
+          (model) => model.id === pinned.id && (!pinned.providerID || model.providerID === pinned.providerID),
+        )
+        if (found) {
+          log("classifier pinned by options", {
+            providerID: found.providerID,
+            modelID: found.id,
+            name: found.name,
+          })
+        } else {
+          log("pinned classifier not found; falling back to jev-* detection", {
+            classifier: `${pinned.providerID ?? "*"}/${pinned.id}`,
+          })
+        }
+      }
+
+      if (!found) {
+        const jevModels = models.filter((model) => /^jev-/i.test(model.id))
+        found = jevModels.find((m) => m.id === "jev-1.14") ?? jevModels[0]
+
+        if (found) {
+          log("jev model resolved", {
+            providerID: found.providerID,
+            modelID: found.id,
+            version: found.id.replace(/^jev-/i, ""),
+            name: found.name,
+            candidates: models.length,
+          })
+        } else {
+          log("no jev-* model found; routing disabled", { candidates: models.length })
+        }
+      }
+
+      if (found) {
+        jev = { providerID: found.providerID, id: found.id }
+      }
+    }
+
+    /** `jev-1.14` → `Jev-1.14`, for the `Auto (Jev-1.14) / …` selector label. */
+    function jevSelectorName(): string | undefined {
+      if (!jev) return undefined
+      return `${jev.id.charAt(0).toUpperCase()}${jev.id.slice(1)}`
+    }
+
+    // `experimental.model.resolve` swaps the model for one request only, so the
+    // session selection stays `auto`. Publish the effective model by contributing
+    // the virtual `auto` model through a provider transform: a model's catalog
+    // name materializes from the source inventory, so the plugin controls the
+    // label only by owning the entry (a `ctx.model.transform` rename is
+    // discarded at commit for models defined outside the provider source). The
+    // replayed inventory keeps every provider catalog model and re-adds `auto`
+    // named `Auto (Jev-1.14) / <effective model>`; the resolve hook triggers
+    // `ctx.provider.reload()` after each routed turn so the rebuilt inventory
+    // re-materializes with the new label.
+    await ctx.provider.transform((editor) => {
+      const classifier = jevSelectorName()
+      const base = classifier ? `Auto (${classifier})` : "Auto"
+      for (const providerID of Object.keys(config.routes)) {
+        const record = editor.get(providerID)
+        if (!record) continue
+        const baseID = baseModel(config, providerID)
+        if (!baseID) {
+          log("auto model not contributed: no base model configured", { providerID })
+          continue
+        }
+        const routed = routedNames.get(providerID)
+        const label = routed ? `${base} / ${routed}` : base
+        const defaultInfo = Model.Info.default(Provider.ID.make(providerID), Model.ID.make("auto"))
+        const auto = {
+          ...defaultInfo,
+          modelID: baseID,
+          name: label,
+          capabilities: {
+            ...defaultInfo.capabilities,
+            tools: true,
+            input: ["text", "image"] as typeof defaultInfo.capabilities.input,
+            output: ["text"] as typeof defaultInfo.capabilities.output,
+          },
+          limit: { ...defaultInfo.limit, context: 200000, output: 32000 },
+        }
+        editor.models.set(providerID, [
+          ...Array.from(record.models.values()).filter((model) => model.id !== "auto"),
+          auto,
+        ])
+      }
+    })
+
+    function remember(sessionID: string, tier: Tier): void {
+      decisions.delete(sessionID)
+      decisions.set(sessionID, tier)
+      if (decisions.size <= MAX_TRACKED_SESSIONS) return
+      const oldest = decisions.keys().next().value
+      if (oldest !== undefined) decisions.delete(oldest)
+    }
+
+    // Phase 1: classify only auto-mode sessions. The prompt event has no model
+    // (resolution happens later), so read the session's selected model instead.
+    // `ctx.session.get()` returns `SessionInfo` directly (unlike the HTTP API,
+    // which wraps it in `{ data }`).
+    await ctx.session.hook("prompt", async (event) => {
+      try {
+        const session = await ctx.session.get({ sessionID: event.sessionID })
+        // Sessions without an explicit model inherit the default selection,
+        // which is `auto` in this setup. Never classify when we cannot prove
+        // the effective model is the auto router.
+        const { data: defaultModel } = await ctx.model.default()
+        const selected = session.model ?? defaultModel ?? undefined
+        if (!isAutoMode(selected, config.routes)) {
+          decisions.delete(event.sessionID)
+          log("classification skipped; session is not in auto mode", {
+            sessionID: event.sessionID,
+            model: selected ? `${selected.providerID}/${selected.id}` : "unknown",
+          })
+          return
+        }
+      } catch (error) {
+        // Never block prompt admission because routing state is unavailable.
+        logError("could not read session model; skipping classification", error)
+        return
+      }
+
+      try {
+        // Load routes even for short prompts so the resolve hook can map the
+        // auto base model instead of leaving the virtual id untouched.
+        await loadModels()
+      } catch (error) {
+        logError("could not load models; skipping classification", error)
+        return
+      }
+
+      const text = event.prompt.text?.trim()
+      if (!text || text.length < config.minPromptLength) {
+        // Short prompts use the explicit base model (e.g. hy4-flash).
+        decisions.delete(event.sessionID)
+        log("classification skipped; using auto base model", {
+          sessionID: event.sessionID,
+          reason: text ? "prompt too short" : "empty prompt",
+          chars: text?.length ?? 0,
+        })
+        return
+      }
+
+      try {
+        if (!jev) return
+
+        log("calling jev", {
+          sessionID: event.sessionID,
+          providerID: jev.providerID,
+          modelID: jev.id,
+          chars: text.length,
+        })
+
+        const state =
+          text.length > 6000 ? `${text.slice(0, 3500)}\n...\n${text.slice(-2500)}` : text
+
+        const { answers } = await ctx.experimental.generate.decisions({
+          model: jev,
+          input: [{ type: "text", text: state }],
+          questions: [
+            {
+              type: "choice",
+              name: "route",
+              instructions: [
+                "Select the cheapest model tier that can reliably solve this coding task on the first try.",
+                "- fast: simple Q&A, syntax lookups, single-function edits, comments, or boilerplate.",
+                "- balanced: standard feature implementation, refactoring 1-2 files, unit tests, or routine bug fixes.",
+                "- deep: multi-file architecture, complex state/concurrency debugging, migrations, or system design.",
+                "- frontier: ONLY for exceptionally hard problems, subtle compiler/distributed-systems bugs, novel algorithms, or tasks where standard models failed.",
+              ].join("\n"),
+              choices: [
+                {
+                  value: "fast",
+                  description: "Trivial lookup, explanation, or small single-file edit",
+                },
+                {
+                  value: "balanced",
+                  description: "Standard feature, refactor, or localized multi-step coding",
+                },
+                {
+                  value: "deep",
+                  description: "Complex multi-file reasoning, architecture, or hard debugging",
+                },
+                {
+                  value: "frontier",
+                  description: "Extreme difficulty, subtle edge-case root cause, or prior attempt failed",
+                },
+              ],
+            },
+          ],
+        })
+
+        const vote = answers.find((a) => a.type === "choice" && a.name === "route")
+        log("jev answered", {
+          sessionID: event.sessionID,
+          modelID: jev.id,
+          vote: vote?.type === "choice" ? { choice: vote.choice, confidence: vote.confidence } : undefined,
+          answers: answers.map(describeAnswer),
+        })
+
+        if (vote?.type === "choice" && isTier(vote.choice)) {
+          votes.set(event.sessionID, { choice: vote.choice, confidence: vote.confidence })
+        }
+
+        const tier = chosenTier(answers, config.minConfidence)
+        if (tier) {
+          remember(event.sessionID, tier)
+          log("route stored", { sessionID: event.sessionID, tier })
+        } else {
+          decisions.delete(event.sessionID)
+          log("route not stored; keeping auto base model", { sessionID: event.sessionID })
+        }
+      } catch (error) {
+        decisions.delete(event.sessionID)
+        logError("classification failed; keeping auto base model", error)
+      }
+    })
+
+    // Phase 2: Swap only when `kind === "primary"` AND the active model is `auto`.
+    await ctx.session.hook("experimental.model.resolve", async (event) => {
+      if (event.kind !== "primary") return
+      if (!isAutoMode(event.model, config.routes)) return
+      if (!available) return
+
+      const providerID = event.model.providerID
+      const requestedTier = decisions.get(event.sessionID)
+      const resolved = requestedTier
+        ? resolveDestination(providerID, requestedTier, available, config.routes)
+        : undefined
+      const baseID = baseModel(config, providerID)
+      const destination = resolved?.id ?? (baseID && available.has(`${providerID}/${baseID}`) ? baseID : undefined)
+      if (!destination) {
+        log("route skipped: no available destination", {
+          sessionID: event.sessionID,
+          providerID,
+          requestedTier: requestedTier ?? "base",
+        })
+        return
+      }
+
+      const from = `${providerID}/${event.model.id}`
+      const to = `${providerID}/${destination}`
+      if (from === to) return
+
+      // Publish the effective model through the contributed `auto` entry; the
+      // session selection stays `auto`. Repeated resolve calls in one turn are
+      // idempotent: the label reloads only when it changed. The reload is
+      // deferred off the request path because a registry reload awaited inside
+      // the resolve hook stalls every later model resolution in the session.
+      const routedName = modelNames.get(to) ?? destination
+      if (routedNames.get(providerID) !== routedName) {
+        routedNames.set(providerID, routedName)
+        setTimeout(() => {
+          void ctx.provider
+            .reload()
+            .then(() =>
+              log("selector label updated", {
+                sessionID: event.sessionID,
+                providerID,
+                from,
+                to,
+                label: routedName,
+              }),
+            )
+            .catch((error) => logError("could not publish routed model to selector", error))
+        }, 0)
+      }
+
+      log("model routed", {
+        sessionID: event.sessionID,
+        requestedTier: requestedTier ?? "base",
+        effectiveTier: resolved?.tier ?? "base",
+        from,
+        to,
+      })
+      try {
+        writeStatus(event.sessionID, {
+          requestedTier: requestedTier ?? "base",
+          effectiveTier: resolved?.tier ?? "base",
+          from,
+          to,
+          vote: votes.get(event.sessionID),
+        })
+      } catch (error) {
+        logError("could not publish routing status", error)
+      }
+      // `experimental.model.resolve` uses a mutable draft; return values are ignored.
+      event.model = { ...event.model, id: destination as typeof event.model.id }
+    })
+  },
+})
