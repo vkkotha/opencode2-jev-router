@@ -1,7 +1,7 @@
 {
-  "name": "@vkkotha/jev-router-opencode",
+  "name": "opencode2-jev-router",
   "version": "1.0.0",
-  "description": "OpenCode plugin: routes the virtual `auto` model to the cheapest capable tier using a jev decision model, with a TUI routing-status footer.",
+  "description": "OpenCode 2 plugin: routes the virtual `auto` model to the cheapest capable tier using a jev decision model, with a TUI routing-status footer.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -12,9 +12,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vkkotha/jev-router-opencode.git"
+    "url": "git+https://github.com/vkkotha/opencode2-jev-router.git"
   },
-  "homepage": "https://github.com/vkkotha/jev-router-opencode#readme",
+  "homepage": "https://github.com/vkkotha/opencode2-jev-router#readme",
   "dependencies": {
     "@opencode/plugin": "latest"
   },

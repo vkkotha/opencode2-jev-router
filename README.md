@@ -1,8 +1,10 @@
-# @vkkotha/jev-router-opencode
+# opencode2-jev-router
 
-An [OpenCode](https://opencode.ai) plugin that contributes a virtual `auto` model and routes
-every `auto` prompt to the cheapest model tier that can handle it, classified by a `jev-*`
-decision model. A TUI footer shows what was routed.
+An [OpenCode 2](https://opencode.ai) plugin that contributes a virtual `auto` model and
+routes every `auto` prompt to the cheapest model tier that can handle it, classified by a
+`jev-*` decision model. A TUI footer shows what was routed.
+
+> Requires OpenCode 2 (`@opencode/plugin` V2 API). It does not target OpenCode V1.
 
 ## How it works
 
@@ -22,13 +24,13 @@ Selecting any other model in `/models` bypasses routing entirely.
 Global install (recommended):
 
 ```sh
-opencode plugin add @vkkotha/jev-router-opencode
+opencode plugin add opencode2-jev-router
 ```
 
 From GitHub:
 
 ```sh
-opencode plugin add github:vkkotha/jev-router-opencode
+opencode plugin add github:vkkotha/opencode2-jev-router
 ```
 
 Or add it to any `opencode.json(c)`:
@@ -36,7 +38,7 @@ Or add it to any `opencode.json(c)`:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@vkkotha/jev-router-opencode"]
+  "plugins": ["opencode2-jev-router"]
 }
 ```
 
@@ -45,7 +47,7 @@ Or load a local checkout by path:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "/Users/you/projects/myprojects/opencode-jev-router" }]
+  "plugins": [{ "package": "/Users/you/projects/myprojects/opencode2-jev-router" }]
 }
 ```
 
@@ -71,7 +73,7 @@ plugin; they merge over the built-in defaults in their own `opencode.json(c)`:
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "@vkkotha/jev-router-opencode",
+      "package": "opencode2-jev-router",
       "options": {
         "routes": {
           "opencode-go": {
@@ -109,16 +111,16 @@ Only specify what you want to change — everything else keeps the built-in defa
 | `minPromptLength`  | `30`                                             | Prompts shorter than this skip classification and use the base model.                                                               |
 | `minConfidence`    | `0.55`                                           | Classification votes below this confidence keep the base model.                                                                     |
 | `logging`          | `true`                                           | Master switch. `false` disables both console and file logging.                                                                      |
-| `logFile`          | `~/.local/share/opencode/log/jev-router-opencode.log` | Plugin log file. `false` keeps console logging but disables the file. Relative paths resolve against your home directory.      |
-| `statusFile`       | `~/.local/share/opencode/jev-router-opencode-status.json` | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                        |
+| `logFile`          | `~/.local/share/opencode/log/opencode2-jev-router.log` | Plugin log file. `false` keeps console logging but disables the file. Relative paths resolve against your home directory.    |
+| `statusFile`       | `~/.local/share/opencode/opencode2-jev-router-status.json` | Status file shared with the TUI footer. Both parts read the same `options`, so one value updates both.                    |
 
 ### Logging
 
 Logging follows OpenCode's own conventions:
 
-- **Console** — lines are prefixed `[jev-router-opencode]` and captured by OpenCode in
+- **Console** — lines are prefixed `[opencode2-jev-router]` and captured by OpenCode in
   `~/.local/share/opencode/log/opencode.log`.
-- **File** — written next to OpenCode's log as `~/.local/share/opencode/log/jev-router-opencode.log`
+- **File** — written next to OpenCode's log as `~/.local/share/opencode/log/opencode2-jev-router.log`
   (the data directory honors `XDG_DATA_HOME`).
 
 Turn everything off:
@@ -136,7 +138,7 @@ Keep console output but skip the file:
 Use a custom location (relative paths resolve against your home directory):
 
 ```jsonc
-{ "options": { "logFile": "~/logs/jev-router.log" } }
+{ "options": { "logFile": "~/logs/opencode2-jev-router.log" } }
 ```
 
 ### Built-in defaults
@@ -156,14 +158,14 @@ Tier fallback order: `frontier` → `deep` → `balanced` → `fast`, then the b
 
 ```sh
 opencode plugin list
-opencode plugin update @vkkotha/jev-router-opencode
-opencode plugin remove @vkkotha/jev-router-opencode
+opencode plugin update opencode2-jev-router
+opencode plugin remove opencode2-jev-router
 ```
 
 Disable without uninstalling by prefixing the plugin id with `-` in `plugins`:
 
 ```jsonc
-{ "plugins": ["-vkkotha.jev-router"] }
+{ "plugins": ["-vkkotha.opencode2-jev-router"] }
 ```
 
 ## Development
@@ -175,7 +177,7 @@ separate processes.
 To develop locally, point `plugins` at the checkout directory:
 
 ```jsonc
-{ "plugins": [{ "package": "./path/to/opencode-jev-router" }] }
+{ "plugins": [{ "package": "./path/to/opencode2-jev-router" }] }
 ```
 
 A directory under `~/.config/opencode/plugins/` (or `.opencode/plugins/`) is auto-discovered;
@@ -183,5 +185,5 @@ keep only one copy loaded — the local checkout or the installed package, not b
 under watched config directories reload automatically; run `/reload` or
 `opencode service restart` if a local dependency change is not picked up.
 
-Publish from the package root with `npm login` (once) then `npm publish --access public` for
-the scoped package.
+Publish from the package root with `npm login` (once) then `npm publish`.
+

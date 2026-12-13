@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-const PLUGIN_NAME = "jev-router-opencode"
+const PLUGIN_NAME = "opencode2-jev-router"
 
 /** OpenCode data directory, honoring `XDG_DATA_HOME` like OpenCode itself. */
 function opencodeDataDir(): string {
@@ -39,7 +39,7 @@ function readStatus(file: string): RoutingStatus | undefined {
 }
 
 export default Plugin.define({
-  id: "vkkotha.jev-router-status",
+  id: "vkkotha.opencode2-jev-router-status",
   setup(ctx) {
     // The server plugin writes the decision to disk; poll it because TUI and server are separate processes.
     const file = statusFile(ctx.options)

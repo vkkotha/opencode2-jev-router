@@ -47,7 +47,7 @@ const DEFAULT_MIN_CONFIDENCE = 0.55
 const MAX_TRACKED_SESSIONS = 500
 
 /** Package name without the npm scope; used for console labels and default file names. */
-const PLUGIN_NAME = "jev-router-opencode"
+const PLUGIN_NAME = "opencode2-jev-router"
 
 /** OpenCode data directory, honoring `XDG_DATA_HOME` like OpenCode itself. */
 function opencodeDataDir(): string {
@@ -78,7 +78,7 @@ type LogFields = Record<string, unknown>
  * {
  *   "plugins": [
  *     {
- *       "package": "jev-router-opencode",
+ *       "package": "opencode2-jev-router",
  *       "options": {
  *         "routes": { "opencode-go": { "balanced": "glm-5.3" } },
  *         "base": { "opencode-go": "hy4-flash" },
@@ -354,7 +354,7 @@ function describeAnswer(answer: DecisionAnswer): LogFields {
 }
 
 export default Plugin.define({
-  id: "vkkotha.jev-router",
+  id: "vkkotha.opencode2-jev-router",
   async setup(ctx) {
     const { config, warnings } = parseConfig(ctx.options)
 
